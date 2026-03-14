@@ -1,0 +1,124 @@
+---
+title: Better implementation of Roy's test for multivariate linear models
+authors:
+  - name: Deepayan Sarkar
+    affiliation: ISI Delhi
+bibliography: references.bib
+format:
+  html: default
+execute:
+  echo: true
+  cache: true
+---
+
+## Background
+
+Roy's greatest root distribution is defined as follows: 
+
+::: {#def-roy-groot}
+
+Let $A \sim W_p(I, m)$ and $B \sim W_p(I, n)$ be independent
+[Wishart](https://en.wikipedia.org/wiki/Wishart_distribution) matrices
+with $m \geq p$. Then the largest eigenvalue $\theta$ of $(A+B)^{-1}
+B$ is called Roy's greatest root statistic and its distribution is
+denoted $\theta(p,m,n)$.
+
+:::
+
+The most common use of this distribution is for hypothesis testing in
+multivariate linear models. Consider the following example:
+
+```{r}
+fm2 <- lm(cbind(Sepal.Length, Sepal.Width,
+                Petal.Length, Petal.Width) ~ 1 + Species,
+          data = iris)
+fm2
+```
+
+Suppose we want to test the hypothesis that the distribution of the
+four-dimensional response vector does _not_ depend on `Species`. There
+are several tests available (R supports four of them). The one that is
+simplest to explain is the Likelihood Ratio Test, which leads to the
+so called Wilk's $\Lambda$ statistic. The null distribution of this
+statistic is the Wilk's $\Lambda$ distribution, which is defined as
+follows:
+
+::: {#def-wilks-lambda}
+
+Let $A \sim W_p(I, m)$ and $B \sim W_p(I, n)$ be independent Wishart
+matrices with $m \geq p$. Then the distribution of
+$$
+\Lambda = \frac{\det{A}}{ \det{(A+B)}} = \det{( (A + B)^{-1} B)}
+$$
+is known as Wilk's lambda distribution with parameters $p,m,n$, and denoted
+$$
+\Lambda \sim \Lambda(p,m,n).
+$$
+
+:::
+
+The similarity with @def-roy-groot is worth pointing out: $\Lambda$ is
+the product of the eigenvalues of $(A+B)^{-1} B$, and $\theta$ is the
+maximum of these eigenvalues. Even though the null distribution of
+$\Lambda$ has a representation as the product of independent Beta
+random variables, quantiles and probablities of the distribution
+remain difficult to compute exactly except in some special cases.
+
+In R, the LRT using Wilk's $\Lambda$ can be performed as follows.
+
+```{r}
+anova(fm2, test = "Wilks")
+```
+
+Notice that in the output we have a column named `"approx F"`. This is
+because R uses an $F$ approximation to the Wilk's $\Lambda$ distribution
+due to @Rao1951d, implemented in the unexported function `stats:::Wilks`:
+
+```r
+Wilks <- function(eig, q, df.res)
+{
+    test <- prod(1/(1 + eig))
+    p <- length(eig)
+    tmp1 <- df.res - 0.5 * (p - q + 1)
+    tmp2 <- (p * q - 2)/4
+    tmp3 <- p^2 + q^2 - 5
+    tmp3 <-  if(tmp3 > 0) sqrt(((p*q)^2 - 4)/tmp3) else 1
+    c(test, ((test^(-1/tmp3) - 1) * (tmp1 * tmp3 - 2 * tmp2))/p/q,
+      p * q, tmp1 * tmp3 - 2 * tmp2)
+}
+```
+
+This is considered to be a fairly good approximation.
+
+Roy's test, using the greatest root statistic, is performed as follows.
+
+```{r}
+anova(fm2, test = "Roy")
+```
+
+Like Wilk's $\Lambda$, the exact distribution of Roy's greatest root
+statistic is also difficult to compute.
+
+
+# The problem
+
+R uses an $F$ approximation for Roy's test as well, implemented in the
+unexported function `stats:::Roy`:
+
+```r
+Roy <- function(eig, q, df.res)
+{
+    p <- length(eig)
+    test <- max(eig)
+    tmp1 <- max(p, q)
+    tmp2 <- df.res - tmp1 + q
+    c(test, (tmp2 * test)/tmp1, tmp1, tmp2)
+}
+```
+
+Unfortunately, this is not an "approximation" by any reasonable
+definition; it essentially replaces the $\theta(p,m,n)$ by the $F_{p,
+n-m}$ (?) distribution, which is an exact equivalence for $p=2$ but is
+nonsensical otherwise.
+
+
